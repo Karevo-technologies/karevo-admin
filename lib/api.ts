@@ -141,6 +141,23 @@ export interface AdminView {
   role: AdminRole;
 }
 
+export type AdminStatus = "active" | "invited" | "disabled";
+
+export interface AdminTeamMemberView extends AdminView {
+  status: AdminStatus;
+  mfaEnabled: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+/** Admin passwords guard patient records, so they're longer than patient passwords (matches the API). */
+export const ADMIN_PASSWORD_MIN = 12;
+
+/** The link a new admin opens to set their password. Built here so it always points at this dashboard. */
+export function adminInviteUrl(token: string): string {
+  return `${window.location.origin}/auth/accept-invite?token=${encodeURIComponent(token)}`;
+}
+
 export interface AdminAuthResponse {
   accessToken: string;
   expiresIn: number;

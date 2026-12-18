@@ -13,6 +13,14 @@ const ACTION_LABEL: Record<string, string> = {
   "user.nin_decision": "NIN decision",
   "admin.sign_in_failed": "Failed admin sign-in",
   "admin.mfa_setup": "Admin set up two-factor",
+  "admin.invite": "Admin invited",
+  "admin.invite_resent": "Admin invite resent",
+  "admin.invite_accepted": "Admin accepted invite",
+  "admin.disable": "Admin disabled",
+  "admin.enable": "Admin re-enabled",
+  "admin.mfa_reset": "Admin authenticator reset",
+  "admin.role_change": "Admin role changed",
+  "admin.password_change": "Admin changed password",
 };
 
 export function actionLabel(action: string): string {
@@ -20,14 +28,16 @@ export function actionLabel(action: string): string {
 }
 
 export function actionStatus(action: string): ActivityStatus {
-  if (/approve|reinstate|create|invite/.test(action)) return "approved";
-  if (/reject|suspend|failed/.test(action)) return "declined";
+  if (/approve|reinstate|create|invite|enable/.test(action)) return "approved";
+  if (/reject|suspend|failed|disable/.test(action)) return "declined";
   if (/view|list/.test(action)) return "viewed";
   return "pending";
 }
 
 export function reasonLabel(code: string | null): string {
   if (!code) return "";
+  if (code === "auth") return "Sign-in";
+  if (code === "team") return "Team management";
   return REASON_LABEL[code as ReasonCode] ?? code;
 }
 

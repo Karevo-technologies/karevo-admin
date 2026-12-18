@@ -14,7 +14,9 @@ export type AdminModule =
   | "users"
   | "records_consent"
   | "compliance_security"
-  | "support_config";
+  | "support_config"
+  | "team"
+  | "account";
 
 // Mirrors the RBAC table in docs/SUPER_ADMIN_DASHBOARD.md §3
 const ROLE_MODULES: Record<AdminRole, AdminModule[]> = {
@@ -25,10 +27,12 @@ const ROLE_MODULES: Record<AdminRole, AdminModule[]> = {
     "records_consent",
     "compliance_security",
     "support_config",
+    "team",
+    "account",
   ],
-  compliance_officer: ["overview", "records_consent", "compliance_security"],
-  ops_support: ["overview", "orgs_doctors", "users", "support_config"],
-  analyst: ["overview"],
+  compliance_officer: ["overview", "records_consent", "compliance_security", "account"],
+  ops_support: ["overview", "orgs_doctors", "users", "support_config", "account"],
+  analyst: ["overview", "account"],
 };
 
 // Enforced here for UI gating; the real backend must reject these server-side too (§3 implementation notes)

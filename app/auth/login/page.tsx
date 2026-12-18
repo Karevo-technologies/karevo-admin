@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   Mail01Icon,
@@ -22,9 +22,20 @@ import { Button } from "@/components/common/Button";
 const NOTICE = "This dashboard is restricted to authorised Karevo staff and is logged and audited.";
 
 export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const { login, verifyCode, isAuthenticated } = useAuth();
   const router = useRouter();
-  const [email, setEmail] = useState("");
+  // Arriving from an accepted invite: /auth/login?invited=1&email=…
+  const params = useSearchParams();
+  const invited = !!params.get("invited");
+  const [email, setEmail] = useState(params.get("email") ?? "");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -133,6 +144,11 @@ export default function LoginPage() {
           </form>
         ) : (
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+          {invited && (
+            <p className="rounded-xl border border-primary/30 bg-primary/5 p-3 text-xs text-foreground">
+              Password set. Sign in now, then set up your authenticator app.
+            </p>
+          )}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="email">Email address</Label>
             <div className="relative">
