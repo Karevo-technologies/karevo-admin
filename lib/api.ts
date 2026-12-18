@@ -226,14 +226,15 @@ export interface AdminOrgDetailView extends AdminOrgView {
   stats: { pendingRequests: number; activeConsents: number; recordsIssued: number; recordAccesses30d: number };
 }
 
-export type NinStatus = "pending" | "verified" | "failed";
+export type NinStatus = "pending" | "verified" | "failed" | "not_provided";
 
 export interface AdminUserView {
   id: string;
   karevoId: string;
   name: string;
   emailMasked: string;
-  ninMasked: string;
+  /** null when the patient signed up without a NIN */
+  ninMasked: string | null;
   ninStatus: NinStatus;
   twoFactorEnabled: boolean;
   createdAt: string;
@@ -286,7 +287,7 @@ export interface AdminActionView {
 export interface OverviewView {
   orgs: Record<OrgStatus, number>;
   activeOrgMembers: number;
-  patients: { total: number; ninVerified: number };
+  patients: { total: number; ninVerified: number; ninPending: number };
   records: number;
   consents: { pending: number; active: number };
   recordAccesses: { last7d: number; last30d: number };

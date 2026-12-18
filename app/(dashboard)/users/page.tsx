@@ -34,12 +34,14 @@ const NIN_BADGE: Record<NinStatus, { label: string; variant: BadgeVariant }> = {
   pending: { label: "NIN pending", variant: "pending" },
   verified: { label: "NIN verified", variant: "approved" },
   failed: { label: "NIN failed", variant: "declined" },
+  not_provided: { label: "No NIN yet", variant: "neutral" },
 };
 
 const FILTERS: { value: NinStatus | "all"; label: string }[] = [
   { value: "pending", label: "Awaiting verification" },
   { value: "failed", label: "Failed" },
   { value: "verified", label: "Verified" },
+  { value: "not_provided", label: "No NIN yet" },
   { value: "all", label: "All patients" },
 ];
 
@@ -225,7 +227,7 @@ function UsersContent() {
                         <Badge label={NIN_BADGE[p.ninStatus].label} variant={NIN_BADGE[p.ninStatus].variant} />
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">
-                        {p.karevoId} · NIN {p.ninMasked}
+                        {p.karevoId} · {p.ninMasked ? `NIN ${p.ninMasked}` : "No NIN"}
                       </p>
                       <p className="text-[11px] text-muted-foreground">Joined {fmtDate(p.createdAt, true)}</p>
                     </div>
@@ -260,7 +262,7 @@ function UsersContent() {
               <div className="grid gap-3 sm:grid-cols-2">
                 {[
                   ["Karevo ID", selected.karevoId],
-                  ["NIN", selected.ninMasked],
+                  ["NIN", selected.ninMasked ?? "Not added yet"],
                   ["Email", selected.emailMasked],
                   ["Two-factor", selected.twoFactorEnabled ? "On" : "Off"],
                   ["Joined", fmtDate(selected.createdAt, true)],
@@ -290,12 +292,15 @@ function UsersContent() {
                   NIN verification
                 </div>
                 <p className="mb-3 text-sm text-muted-foreground">
-                  {selected.ninStatus === "pending"
-                    ? "Confirm this NIN belongs to the patient (for example against their ID document) before verifying. Until then they can't show a visit QR."
+                  {selected.ninStatus === "not_provided"
+                    ? "This patient signed up without a NIN. There's nothing to verify until identity checks (KYC) are added."
+                    : selected.ninStatus === "pending"
+                    ? "Confirm this NIN belongs to the patient (for example against their ID document) before verifying."
                     : selected.ninStatus === "verified"
                       ? "This NIN has been verified. Mark it failed only if you find it doesn't belong to the patient."
                       : "Verification failed. Verify it only after the patient has shown valid proof."}
                 </p>
+                {selected.ninStatus !== "not_provided" && (
                 <div className="flex flex-wrap justify-end gap-2">
                   {selected.ninStatus !== "failed" && (
                     <Button variant="outline" onClick={() => openDecision("failed")}>
@@ -309,6 +314,7 @@ function UsersContent() {
                     </Button>
                   )}
                 </div>
+                )}
               </div>
 
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
