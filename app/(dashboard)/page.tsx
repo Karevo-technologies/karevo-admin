@@ -40,7 +40,7 @@ export default function OverviewPage() {
   const actions = useApi(canSeeAudit ? fetchActions : null);
 
   const o = overview.data;
-  const pendingNin = o ? o.patients.total - o.patients.ninVerified : 0;
+  const pendingNin = o?.patients.ninPending ?? 0;
 
   return (
     <ProtectedRoute module="overview">
@@ -67,7 +67,7 @@ export default function OverviewPage() {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <StatCard label="Organisations awaiting review" value={n(o.orgs.pending)} tone="pending" icon={<HugeiconsIcon icon={Clock01Icon} size={18} />} />
-              <StatCard label="NINs not yet verified" value={n(pendingNin)} tone="pending" icon={<HugeiconsIcon icon={ShieldCheckIcon} size={18} />} />
+              <StatCard label="NINs awaiting verification" value={n(pendingNin)} tone="pending" icon={<HugeiconsIcon icon={ShieldCheckIcon} size={18} />} />
               <StatCard label="Active consents" value={n(o.consents.active)} tone="approved" icon={<HugeiconsIcon icon={CheckmarkCircle01Icon} size={18} />} />
               <StatCard label="Health records" value={n(o.records)} tone="neutral" icon={<HugeiconsIcon icon={File01Icon} size={18} />} />
             </div>
