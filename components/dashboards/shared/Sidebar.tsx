@@ -107,8 +107,8 @@ export function Sidebar({ items, dashboardLabel, mobileOpen, onMobileOpenChange 
   const router = useRouter();
   const { logout } = useAuth();
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     router.replace("/auth/login");
   };
 
