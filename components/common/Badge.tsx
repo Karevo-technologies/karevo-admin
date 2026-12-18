@@ -8,7 +8,7 @@ export const BADGE_VARIANT_CLASSES: Record<BadgeVariant, string> = {
   pending: "bg-[#FEF3CD] text-[#856404] dark:bg-amber-400/15 dark:text-amber-300",
   approved: "bg-[#E8F4F2] text-[#00594F] dark:bg-emerald-400/15 dark:text-emerald-300",
   declined: "bg-[#FDECEA] text-[#C0392B] dark:bg-red-400/15 dark:text-red-300",
-  viewed: "bg-[#EAF2FB] text-[#1A3A5C] dark:bg-blue-400/15 dark:text-blue-300",
+  viewed: "bg-[#f4f0ff] text-[#3b00c5] dark:bg-violet-400/15 dark:text-violet-300",
   neutral: "bg-muted text-muted-foreground",
 };
 
