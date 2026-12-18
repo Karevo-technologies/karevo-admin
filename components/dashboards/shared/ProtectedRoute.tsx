@@ -17,17 +17,18 @@ interface ProtectedRouteProps {
 // convenience only — the corresponding API endpoints must reject the request
 // server-side regardless (docs/SUPER_ADMIN_DASHBOARD.md §3).
 export function ProtectedRoute({ children, module }: ProtectedRouteProps) {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, initializing } = useAuth();
   const router = useRouter();
   const authorized = isAuthenticated && (!module || (user && canAccessModule(user.role, module)));
 
   useEffect(() => {
+    if (initializing) return;
     if (!isAuthenticated) {
       router.replace("/auth/login");
     } else if (!authorized) {
       router.replace("/");
     }
-  }, [isAuthenticated, authorized, router]);
+  }, [initializing, isAuthenticated, authorized, router]);
 
   if (!authorized) {
     return <LoadingSpinner />;

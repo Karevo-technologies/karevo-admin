@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -13,6 +14,7 @@ import {
   ShieldCheckIcon,
 } from "@hugeicons/core-free-icons";
 import { useAuth } from "@/context/AuthContext";
+import { ApiError, type AdminChallengeResponse } from "@/lib/api";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/common/Button";
@@ -20,15 +22,21 @@ import { Button } from "@/components/common/Button";
 const NOTICE = "This dashboard is restricted to authorised Karevo staff and is logged and audited.";
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, verifyCode, isAuthenticated } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [challenge, setChallenge] = useState<AdminChallengeResponse | null>(null);
+  const [code, setCode] = useState("");
 
-  const handleSubmit = (e: FormEvent) => {
+  useEffect(() => {
+    if (isAuthenticated) router.replace("/");
+  }, [isAuthenticated, router]);
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
 
     if (!email.trim() || !password) {
@@ -38,16 +46,41 @@ export default function LoginPage() {
 
     setError("");
     setLoading(true);
-    // Simulated network delay for the mock login call
-    setTimeout(() => {
-      const success = login(email.trim(), password);
+    try {
+      setChallenge(await login(email.trim(), password));
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.status !== 401 ? err.display : "Incorrect email or password.",
+      );
+    } finally {
       setLoading(false);
-      if (success) {
-        router.replace("/");
-      } else {
-        setError("Email and password are both required.");
-      }
-    }, 500);
+    }
+  };
+
+  const handleVerify = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!challenge) return;
+    if (!/^\d{6}$/.test(code)) {
+      setError("Enter the 6-digit code from your authenticator app.");
+      return;
+    }
+    setError("");
+    setLoading(true);
+    try {
+      await verifyCode(challenge.challengeToken, code);
+      router.replace("/");
+    } catch (err) {
+      const expired = err instanceof ApiError && err.status === 401;
+      setError(expired ? "That code didn't work, or the sign-in timed out. Check the code, or start again." : err instanceof ApiError ? err.display : "Something went wrong.");
+      setLoading(false);
+    }
+  };
+
+  const startOver = () => {
+    setChallenge(null);
+    setCode("");
+    setPassword("");
+    setError("");
   };
 
   return (
@@ -61,6 +94,44 @@ export default function LoginPage() {
           <p className="text-sm text-muted-foreground">{NOTICE}</p>
         </div>
 
+        {challenge ? (
+          <form onSubmit={handleVerify} className="flex flex-col gap-5">
+            {challenge.mfaSetupRequired && challenge.setupUri && (
+              <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-card p-4 text-center">
+                <p className="text-sm font-medium text-foreground">Set up two-factor sign-in</p>
+                <p className="text-xs text-muted-foreground">
+                  Scan this with Google Authenticator, Microsoft Authenticator or 1Password, then enter the 6-digit code it shows.
+                </p>
+                <div className="rounded-xl bg-white p-3">
+                  <QRCodeSVG value={challenge.setupUri} size={176} />
+                </div>
+              </div>
+            )}
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="code">Authenticator code</Label>
+              <Input
+                id="code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                maxLength={6}
+                placeholder="123456"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                className="h-11 rounded-full text-center tracking-[0.4em]"
+              />
+            </div>
+
+            {error && <p className="text-xs text-destructive">{error}</p>}
+
+            <Button type="submit" loading={loading} className="h-auto w-full rounded-full py-2.5">
+              {!loading && "Verify and sign in"}
+            </Button>
+            <button type="button" onClick={startOver} className="text-xs text-muted-foreground hover:text-foreground">
+              Start again
+            </button>
+          </form>
+        ) : (
         <form onSubmit={handleSubmit} className="flex flex-col gap-5">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="email">Email address</Label>
@@ -125,6 +196,7 @@ export default function LoginPage() {
             {!loading && <HugeiconsIcon icon={ArrowRight01Icon} size={16} />}
           </Button>
         </form>
+        )}
 
         <div className="mt-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
           <HugeiconsIcon icon={ShieldCheckIcon} size={14} />

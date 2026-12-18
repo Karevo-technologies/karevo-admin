@@ -1,297 +1,326 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  File01Icon,
-  Search01Icon,
-  ShieldCheckIcon,
-  ChartLineData01Icon,
-  AlertCircleIcon,
-} from "@hugeicons/core-free-icons";
-import { ProtectedRoute } from "@/components/dashboards/shared/ProtectedRoute";
-import { ActivityLogItem } from "@/components/dashboards/shared/ActivityLogItem";
-import { StatusBadge } from "@/components/dashboards/shared/StatusBadge";
-import { Badge } from "@/components/common/Badge";
+import { File01Icon, Search01Icon, Task01Icon } from "@hugeicons/core-free-icons";
 import { EmptyState } from "@/components/common/EmptyState";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/common/Button";
+import { Badge, type BadgeVariant } from "@/components/common/Badge";
+import { LoadingSpinner } from "@/components/common/LoadingSpinner";
+import { ProtectedRoute } from "@/components/dashboards/shared/ProtectedRoute";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { formatDate } from "@/utils/formatDate";
-import type { ActivityStatus } from "@/mock/activityData";
-import {
-  AUDIT_ACTION_LABELS,
-  mockAuditLog,
-  mockConsentRequests,
-  mockAnomalyFlags,
-  type AuditActionType,
-} from "@/mock/recordsData";
+  api,
+  CATEGORY_LABEL,
+  fmtDate,
+  type AdminConsentView,
+  type ConsentStatus,
+  type Page,
+  type RecordAccessView,
+} from "@/lib/api";
+import { reasonLabel } from "@/lib/adminActions";
+import { useApi } from "@/lib/useApi";
+import { cn } from "@/lib/utils";
 
-// Maps this module's admin/record actions onto the shared 4-state status palette
-// (BADGE_VARIANT_CLASSES in components/common/Badge.tsx) so the audit log can reuse
-// ActivityLogItem/StatusBadge instead of a one-off status color.
-const AUDIT_STATUS: Record<AuditActionType, ActivityStatus> = {
-  record_view: "viewed",
-  record_export: "viewed",
-  org_approved: "approved",
-  org_rejected: "declined",
-  org_suspended: "declined",
-  consent_approved: "approved",
-  consent_denied: "declined",
-  identity_override: "pending",
+const KAREVO_ID = /^KV-\d{4}-\d{4}$/i;
+
+const VIA_BADGE: Record<string, { label: string; variant: BadgeVariant }> = {
+  consent: { label: "Consent", variant: "approved" },
+  visit: { label: "Visit QR", variant: "viewed" },
+  admin: { label: "Karevo admin", variant: "pending" },
 };
 
-const CONSENT_STATUS_VARIANT: Record<string, ActivityStatus> = {
-  pending: "pending",
-  approved: "approved",
-  denied: "declined",
-  expired: "viewed",
+const CONSENT_BADGE: Record<ConsentStatus, { label: string; variant: BadgeVariant }> = {
+  pending: { label: "Pending", variant: "pending" },
+  active: { label: "Active", variant: "approved" },
+  declined: { label: "Declined", variant: "declined" },
+  revoked: { label: "Revoked", variant: "declined" },
+  expired: { label: "Expired", variant: "neutral" },
 };
 
-function RecordsConsentContent() {
-  const [search, setSearch] = useState("");
-  const [actionFilter, setActionFilter] = useState<AuditActionType | "all">("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+/** Cursor-paged list that keeps "Load more" rows tied to the query that produced them. */
+function usePagedList<T>(key: string, fetchPage: (cursor?: string) => Promise<Page<T>>) {
+  const fetchFirst = useCallback(() => fetchPage(), [fetchPage]);
+  const first = useApi(fetchFirst);
+  const [extra, setExtra] = useState<{ key: string; rows: T[]; cursor: string | null } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const more = extra?.key === key ? extra : null;
+  const rows = [...(first.data?.data ?? []), ...(more?.rows ?? [])];
+  const nextCursor = more ? more.cursor : first.data?.nextCursor ?? null;
+  const loadMore = async () => {
+    if (!nextCursor) return;
+    setLoadingMore(true);
+    try {
+      const page = await fetchPage(nextCursor);
+      setExtra({ key, rows: [...(more?.rows ?? []), ...page.data], cursor: page.nextCursor });
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+  return { ...first, rows, nextCursor, loadMore, loadingMore };
+}
 
-  const filteredAuditLog = useMemo(() => {
-    return mockAuditLog.filter((entry) => {
-      if (actionFilter !== "all" && entry.actionType !== actionFilter) return false;
+function KarevoIdFilter({ onApply }: { onApply: (id: string) => void }) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState("");
+  const apply = () => {
+    const id = value.trim().toUpperCase();
+    if (id && !KAREVO_ID.test(id)) {
+      setError("Enter a Karevo ID like KV-1234-5678.");
+      return;
+    }
+    setError("");
+    onApply(id);
+  };
+  return (
+    <div className="space-y-1">
+      <div className="relative sm:w-64">
+        <HugeiconsIcon
+          icon={Search01Icon}
+          size={15}
+          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && apply()}
+          onBlur={apply}
+          placeholder="Filter by Karevo ID"
+          className="pl-8"
+        />
+      </div>
+      {error && <p className="text-xs text-destructive">{error}</p>}
+    </div>
+  );
+}
 
-      const entryDate = entry.timestamp.slice(0, 10);
-      if (dateFrom && entryDate < dateFrom) return false;
-      if (dateTo && entryDate > dateTo) return false;
-
-      if (search.trim()) {
-        const haystack = [entry.patientId, entry.orgName, entry.doctorName, entry.actorName, entry.note]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
-        if (!haystack.includes(search.trim().toLowerCase())) return false;
-      }
-
-      return true;
-    });
-  }, [search, actionFilter, dateFrom, dateTo]);
+function AccessLog() {
+  const [karevoId, setKarevoId] = useState("");
+  const [via, setVia] = useState<string>("");
+  const fetchPage = useCallback(
+    (cursor?: string) =>
+      api<Page<RecordAccessView>>("/admin/audit/record-access", {
+        query: { karevoId: karevoId || undefined, via: via || undefined, limit: 30, cursor },
+      }),
+    [karevoId, via],
+  );
+  const list = usePagedList(`${karevoId}|${via}`, fetchPage);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-wrap gap-2">
+          {[
+            ["", "All access"],
+            ["visit", "Visit QR"],
+            ["consent", "Consent"],
+            ["admin", "Karevo admin"],
+          ].map(([v, label]) => (
+            <button
+              key={v}
+              onClick={() => setVia(v)}
+              className={cn(
+                "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                via === v
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <KarevoIdFilter onApply={setKarevoId} />
+      </div>
+
+      <Card className="rounded-2xl">
+        <CardContent className="py-2">
+          {list.error ? (
+            <p className="py-4 text-sm text-destructive">{list.error.display}</p>
+          ) : list.loading && !list.data ? (
+            <LoadingSpinner />
+          ) : list.rows.length === 0 ? (
+            <EmptyState
+              icon={<HugeiconsIcon icon={File01Icon} size={20} />}
+              title="No record access yet"
+              message="Every time a clinic or admin opens a patient's record, it's logged here."
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                    <th className="py-2.5 pr-3 font-medium">When</th>
+                    <th className="py-2.5 pr-3 font-medium">Patient</th>
+                    <th className="py-2.5 pr-3 font-medium">Record</th>
+                    <th className="py-2.5 pr-3 font-medium">Opened by</th>
+                    <th className="py-2.5 font-medium">Access</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {list.rows.map((r) => {
+                    const v = VIA_BADGE[r.via] ?? { label: r.via, variant: "neutral" as const };
+                    return (
+                      <tr key={r.id} className="border-b border-border last:border-b-0">
+                        <td className="whitespace-nowrap py-2.5 pr-3 text-muted-foreground">{fmtDate(r.accessedAt, true)}</td>
+                        <td className="py-2.5 pr-3 font-medium text-foreground">{r.patient.karevoId}</td>
+                        <td className="py-2.5 pr-3 text-foreground">{r.record.type}</td>
+                        <td className="py-2.5 pr-3 text-foreground">
+                          {r.admin ? (
+                            <>
+                              {r.admin.name}
+                              <span className="block text-xs text-muted-foreground">Karevo · {reasonLabel(r.reasonCode)}</span>
+                            </>
+                          ) : (
+                            <>
+                              {r.member?.name ?? "—"}
+                              <span className="block text-xs text-muted-foreground">{r.org?.name}</span>
+                            </>
+                          )}
+                        </td>
+                        <td className="py-2.5">
+                          <Badge label={v.label} variant={v.variant} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+      {list.nextCursor && (
+        <Button variant="outline" loading={list.loadingMore} onClick={list.loadMore} className="w-full">
+          Load more
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function ConsentList() {
+  const [karevoId, setKarevoId] = useState("");
+  const [status, setStatus] = useState<ConsentStatus | "">("");
+  const fetchPage = useCallback(
+    (cursor?: string) =>
+      api<Page<AdminConsentView>>("/admin/consents", {
+        query: { karevoId: karevoId || undefined, status: status || undefined, limit: 30, cursor },
+      }),
+    [karevoId, status],
+  );
+  const list = usePagedList(`${karevoId}|${status}`, fetchPage);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-wrap gap-2">
+          {(["", "pending", "active", "declined", "revoked", "expired"] as const).map((s) => (
+            <button
+              key={s}
+              onClick={() => setStatus(s)}
+              className={cn(
+                "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                status === s
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-card text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {s ? CONSENT_BADGE[s].label : "All"}
+            </button>
+          ))}
+        </div>
+        <KarevoIdFilter onApply={setKarevoId} />
+      </div>
+
+      {list.error ? (
+        <p className="text-sm text-destructive">{list.error.display}</p>
+      ) : list.loading && !list.data ? (
+        <LoadingSpinner />
+      ) : list.rows.length === 0 ? (
+        <Card className="rounded-2xl">
+          <CardContent>
+            <EmptyState
+              icon={<HugeiconsIcon icon={Task01Icon} size={20} />}
+              title="No consent requests"
+              message="Requests organisations send to patients appear here."
+            />
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {list.rows.map((c) => (
+            <Card key={c.id} className="rounded-2xl">
+              <CardContent className="space-y-2 py-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-medium text-foreground">{c.org.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Patient {c.patient.karevoId} · requested {fmtDate(c.requestedAt, true)}
+                    </p>
+                  </div>
+                  <Badge label={CONSENT_BADGE[c.status].label} variant={CONSENT_BADGE[c.status].variant} />
+                </div>
+                <p className="text-sm text-foreground">{c.purpose}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {c.scope.map((s) => (
+                    <span key={s} className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                      {CATEGORY_LABEL[s] ?? s}
+                    </span>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {c.resolvedAt && <>Resolved {fmtDate(c.resolvedAt, true)} · </>}
+                  {c.expiresAt && <>Expires {fmtDate(c.expiresAt)}</>}
+                  {c.note && <> · Patient&apos;s note: “{c.note}”</>}
+                </p>
+              </CardContent>
+            </Card>
+          ))}
+          {list.nextCursor && (
+            <Button variant="outline" loading={list.loadingMore} onClick={list.loadMore} className="w-full">
+              Load more
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RecordsContent() {
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
       <div>
         <h1 className="text-xl font-semibold text-foreground">Records & Consent</h1>
         <p className="text-sm text-muted-foreground">
-          The trust-critical module. Every screen here is built defensively (spec §4.4).
+          Who opened which patient record, and on what basis, plus every consent request across organisations. Record
+          contents are never shown here.
         </p>
       </div>
 
-      <div className="flex items-start gap-2 rounded-lg border border-border bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
-        <HugeiconsIcon icon={ShieldCheckIcon} size={15} className="mt-0.5 shrink-0 text-primary" />
-        <span>
-          Every read of a raw record — by anyone, including super admins — generates an immutable
-          audit log entry. No exceptions, no debug-mode bypass.
-        </span>
-      </div>
-
       <Tabs defaultValue="audit-log">
-        <TabsList className="max-w-full overflow-x-auto">
-          <TabsTrigger value="audit-log">Audit Log</TabsTrigger>
-          <TabsTrigger value="consent">Consent Requests</TabsTrigger>
-          <TabsTrigger value="anomalies">Anomalies</TabsTrigger>
+        <TabsList>
+          <TabsTrigger value="audit-log">Record access log</TabsTrigger>
+          <TabsTrigger value="consent">Consent requests</TabsTrigger>
         </TabsList>
-
-        <TabsContent value="audit-log" className="mt-4 space-y-4">
-          <Card className="rounded-2xl">
-            <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto_auto_auto]">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="audit-search">Search</Label>
-                <div className="relative">
-                  <HugeiconsIcon
-                    icon={Search01Icon}
-                    size={15}
-                    className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-                  />
-                  <Input
-                    id="audit-search"
-                    placeholder="Patient, org, or doctor"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    className="pl-8"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label>Action type</Label>
-                <Select
-                  value={actionFilter}
-                  onValueChange={(v) => setActionFilter((v as AuditActionType | "all") ?? "all")}
-                >
-                  <SelectTrigger className="w-full sm:w-44">
-                    <SelectValue>
-                      {(value: AuditActionType | "all") =>
-                        value === "all" ? "All actions" : AUDIT_ACTION_LABELS[value]
-                      }
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All actions</SelectItem>
-                    {(Object.keys(AUDIT_ACTION_LABELS) as AuditActionType[]).map((type) => (
-                      <SelectItem key={type} value={type}>
-                        {AUDIT_ACTION_LABELS[type]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="audit-from">From</Label>
-                <Input
-                  id="audit-from"
-                  type="date"
-                  value={dateFrom}
-                  onChange={(e) => setDateFrom(e.target.value)}
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="audit-to">To</Label>
-                <Input id="audit-to" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="rounded-2xl">
-            <CardContent>
-              {filteredAuditLog.length === 0 ? (
-                <EmptyState
-                  icon={<HugeiconsIcon icon={File01Icon} size={20} />}
-                  title="No matching audit entries"
-                  message="Try widening the date range or clearing a filter."
-                />
-              ) : (
-                filteredAuditLog.map((entry) => (
-                  <ActivityLogItem
-                    key={entry.id}
-                    item={{
-                      id: entry.id,
-                      action: AUDIT_ACTION_LABELS[entry.actionType],
-                      description: [
-                        entry.note,
-                        entry.patientId,
-                        entry.doctorName,
-                        entry.reasonCode && `Reason: ${entry.reasonCode}`,
-                      ]
-                        .filter(Boolean)
-                        .join(" · "),
-                      timestamp: entry.timestamp,
-                      status: AUDIT_STATUS[entry.actionType],
-                      orgName: entry.orgName,
-                    }}
-                  />
-                ))
-              )}
-            </CardContent>
-          </Card>
+        <TabsContent value="audit-log" className="mt-4">
+          <AccessLog />
         </TabsContent>
-
         <TabsContent value="consent" className="mt-4">
-          <Card className="rounded-2xl">
-            <CardContent className="divide-y divide-border">
-              {mockConsentRequests.length === 0 ? (
-                <EmptyState
-                  icon={<HugeiconsIcon icon={File01Icon} size={20} />}
-                  title="No consent requests"
-                  message="Consent requests will appear here as orgs request patient records."
-                />
-              ) : (
-                mockConsentRequests.map((request) => (
-                  <div key={request.id} className="flex flex-col gap-2 py-3.5 first:pt-0 last:pb-0">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-semibold text-foreground">{request.recordType}</p>
-                        <p className="text-[13px] text-muted-foreground">
-                          {request.requestingOrgName} → {request.patientId}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 flex-col items-end text-right">
-                        <StatusBadge status={CONSENT_STATUS_VARIANT[request.status]} />
-                        <p className="mt-1.5 text-xs text-muted-foreground/70">
-                          {formatDate(request.resolvedAt ?? request.requestedAt)}
-                        </p>
-                      </div>
-                    </div>
-                    {request.denialReason && (
-                      <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-                        Patient-provided reason: {request.denialReason}
-                      </p>
-                    )}
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="anomalies" className="mt-4 space-y-3">
-          {mockAnomalyFlags.length === 0 ? (
-            <Card className="rounded-2xl">
-              <CardContent>
-                <EmptyState
-                  icon={<HugeiconsIcon icon={ChartLineData01Icon} size={20} />}
-                  title="No anomalies detected"
-                  message="Unusual record-access patterns will be surfaced here automatically."
-                />
-              </CardContent>
-            </Card>
-          ) : (
-            mockAnomalyFlags.map((flag) => (
-              <Card key={flag.id} className="rounded-2xl">
-                <CardHeader>
-                  <CardTitle className="flex items-center justify-between gap-2 text-sm">
-                    <span className="flex items-center gap-2">
-                      <HugeiconsIcon
-                        icon={AlertCircleIcon}
-                        size={16}
-                        className={flag.severity === "critical" ? "text-destructive" : "text-muted-foreground"}
-                      />
-                      {flag.orgName}
-                    </span>
-                    <Badge
-                      label={flag.severity === "critical" ? "Critical" : "Warning"}
-                      variant={flag.severity === "critical" ? "declined" : "pending"}
-                    />
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="flex flex-wrap items-center justify-between gap-3 text-sm">
-                  <p className="text-muted-foreground">{flag.metricLabel}</p>
-                  <p className="font-mono text-foreground">
-                    {flag.currentValue} vs. {flag.trailingAverage} avg
-                    <span className="ml-2 font-sans text-xs text-muted-foreground">
-                      ({flag.multiplier}x trailing average)
-                    </span>
-                  </p>
-                </CardContent>
-              </Card>
-            ))
-          )}
+          <ConsentList />
         </TabsContent>
       </Tabs>
     </div>
   );
 }
 
-export default function RecordsConsentPage() {
+export default function RecordsPage() {
   return (
     <ProtectedRoute module="records_consent">
-      <RecordsConsentContent />
+      <RecordsContent />
     </ProtectedRoute>
   );
 }
