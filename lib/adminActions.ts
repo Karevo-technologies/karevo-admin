@@ -7,6 +7,8 @@ const ACTION_LABEL: Record<string, string> = {
   "org.reject": "Organisation rejected",
   "org.suspend": "Organisation suspended",
   "org.reinstate": "Organisation reinstated",
+  "org.request_changes": "Organisation asked for changes",
+  "org.document_view": "Organisation document viewed",
   "org.invite_admin": "Organisation admin invited",
   "user.view": "Patient account viewed",
   "user.list": "Patient list viewed",

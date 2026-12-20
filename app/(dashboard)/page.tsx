@@ -66,18 +66,18 @@ export default function OverviewPage() {
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <StatCard label="Organisations awaiting review" value={n(o.orgs.pending)} tone="pending" icon={<HugeiconsIcon icon={Clock01Icon} size={18} />} />
+              <StatCard label="Organisations awaiting review" value={n(o.orgsToReview)} tone="pending" icon={<HugeiconsIcon icon={Clock01Icon} size={18} />} />
               <StatCard label="NINs awaiting verification" value={n(pendingNin)} tone="pending" icon={<HugeiconsIcon icon={ShieldCheckIcon} size={18} />} />
               <StatCard label="Active consents" value={n(o.consents.active)} tone="approved" icon={<HugeiconsIcon icon={CheckmarkCircle01Icon} size={18} />} />
               <StatCard label="Health records" value={n(o.records)} tone="neutral" icon={<HugeiconsIcon icon={File01Icon} size={18} />} />
             </div>
 
-            {(o.orgs.pending > 0 || (pendingNin > 0 && canSeeUsers)) && (
+            {(o.orgsToReview > 0 || (pendingNin > 0 && canSeeUsers)) && (
               <Card className="rounded-2xl">
                 <CardContent className="flex flex-wrap gap-3 text-sm">
-                  {o.orgs.pending > 0 && canAccessModule(user!.role, "orgs_doctors") && (
+                  {o.orgsToReview > 0 && canAccessModule(user!.role, "orgs_doctors") && (
                     <Link href="/orgs-doctors" className="font-medium text-primary hover:underline">
-                      Review {o.orgs.pending} pending organisation{o.orgs.pending === 1 ? "" : "s"} →
+                      Review {o.orgsToReview} organisation{o.orgsToReview === 1 ? "" : "s"} →
                     </Link>
                   )}
                   {pendingNin > 0 && canSeeUsers && (
