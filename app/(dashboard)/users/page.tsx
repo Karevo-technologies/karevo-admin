@@ -45,7 +45,7 @@ const FILTERS: { value: NinStatus | "all"; label: string }[] = [
   { value: "all", label: "All patients" },
 ];
 
-const KAREVO_ID = /^KV-\d{4}-\d{4}$/i;
+const KAREVO_ID = /^KV-\d{4}-\d{4}-\d{4}$/i;
 
 function UsersContent() {
   const [filter, setFilter] = useState<NinStatus | "all">("pending");
@@ -91,7 +91,7 @@ function UsersContent() {
   const handleSearch = async () => {
     const id = searchTerm.trim().toUpperCase();
     if (!KAREVO_ID.test(id)) {
-      setSearchError("Enter a Karevo ID like KV-1234-5678.");
+      setSearchError("Enter a Karevo ID like KV-1234-5678-9012.");
       return;
     }
     setSearchError("");
@@ -160,7 +160,7 @@ function UsersContent() {
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-                  placeholder="KV-1234-5678"
+                  placeholder="KV-1234-5678-9012"
                   className="pl-8"
                 />
               </div>
