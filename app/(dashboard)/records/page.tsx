@@ -24,7 +24,7 @@ import { reasonLabel } from "@/lib/adminActions";
 import { useApi } from "@/lib/useApi";
 import { cn } from "@/lib/utils";
 
-const KAREVO_ID = /^KV-\d{4}-\d{4}$/i;
+const KAREVO_ID = /^KV-\d{4}-\d{4}-\d{4}$/i;
 
 const VIA_BADGE: Record<string, { label: string; variant: BadgeVariant }> = {
   consent: { label: "Consent", variant: "approved" },
@@ -68,7 +68,7 @@ function KarevoIdFilter({ onApply }: { onApply: (id: string) => void }) {
   const apply = () => {
     const id = value.trim().toUpperCase();
     if (id && !KAREVO_ID.test(id)) {
-      setError("Enter a Karevo ID like KV-1234-5678.");
+      setError("Enter a Karevo ID like KV-1234-5678-9012.");
       return;
     }
     setError("");
