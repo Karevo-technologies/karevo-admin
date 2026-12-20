@@ -13,6 +13,7 @@ import { Button } from "@/components/common/Button";
 import { Badge, type BadgeVariant } from "@/components/common/Badge";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { Modal } from "@/components/common/Modal";
+import { OrgDocuments } from "@/components/dashboards/orgs/OrgDocuments";
 import { CopyLink } from "@/components/dashboards/shared/CopyLink";
 import { ProtectedRoute } from "@/components/dashboards/shared/ProtectedRoute";
 import {
@@ -25,11 +26,13 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   api,
   errorText,
   fmtDate,
   ORG_KINDS,
+  REASON_LABEL,
   type AdminOrgDetailView,
   type AdminOrgView,
   type OrgKind,
@@ -48,13 +51,31 @@ const STATUS_BADGE: Record<OrgStatus, { label: string; variant: BadgeVariant }> 
   suspended: { label: "Suspended", variant: "declined" },
 };
 
-const FILTERS: { value: OrgStatus | "all"; label: string }[] = [
-  { value: "pending", label: "Review queue" },
+/** A pending organisation is still gathering documents until it sends them for review. */
+function statusBadge(org: AdminOrgView): { label: string; variant: BadgeVariant } {
+  if (org.status === "pending" && !org.submittedAt) return { label: "Waiting for documents", variant: "neutral" };
+  return STATUS_BADGE[org.status];
+}
+
+type Filter = "review" | "gathering" | Exclude<OrgStatus, "pending"> | "all";
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "review", label: "Ready to review" },
+  { value: "gathering", label: "Waiting for documents" },
   { value: "verified", label: "Verified" },
   { value: "suspended", label: "Suspended" },
   { value: "rejected", label: "Rejected" },
   { value: "all", label: "All" },
 ];
+
+const FILTER_QUERY: Record<Filter, { status?: OrgStatus; submitted?: string }> = {
+  review: { status: "pending", submitted: "true" },
+  gathering: { status: "pending", submitted: "false" },
+  verified: { status: "verified" },
+  suspended: { status: "suspended" },
+  rejected: { status: "rejected" },
+  all: {},
+};
 
 const KIND_LABEL: Record<OrgKind, string> = {
   hospital: "Hospital",
@@ -77,12 +98,12 @@ const TRANSITIONS: Record<OrgStatus, OrgTransition[]> = {
 const TRANSITION_TEXT: Record<OrgTransition, { label: string; help: string; reasons: ReasonCode[]; destructive?: boolean }> = {
   approve: {
     label: "Approve",
-    help: "Its staff can sign in, check patients in and request records.",
+    help: "Only approve once its documents check out. Its staff can then check patients in, request records and invite their team. We'll email its admins.",
     reasons: ["documents_verified", "identity_confirmed", "org_request"],
   },
   reject: {
     label: "Reject",
-    help: "Its staff won't be able to use Karevo.",
+    help: "Its staff won't be able to sign in. We'll email its admins, without the reason or note. If it only needs to fix a document, ask for changes instead.",
     reasons: ["documents_invalid", "identity_mismatch", "duplicate_account", "fraud_suspected"],
     destructive: true,
   },
@@ -98,6 +119,12 @@ const TRANSITION_TEXT: Record<OrgTransition, { label: string; help: string; reas
     reasons: ["compliance_review", "org_request", "documents_verified"],
   },
 };
+
+/** What can be done now. Approving needs documents, which the API checks too. */
+function availableActions(org: AdminOrgDetailView): OrgTransition[] {
+  const ready = !!org.submittedAt && org.documents.every((d) => !d.required || d.file);
+  return TRANSITIONS[org.status].filter((a) => a !== "approve" || ready);
+}
 
 /* ---------------------------------------------------------------- */
 
@@ -156,8 +183,8 @@ function CreateOrgModal({ onClose, onCreated }: { onClose: () => void; onCreated
       {inviteUrl ? (
         <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            <strong className="text-foreground">{form.name}</strong> is in the review queue. Approve it once its
-            documents check out. Meanwhile, send {form.adminName} their invite link:
+            Send {form.adminName} this invite link. Once they&apos;ve uploaded their documents,{" "}
+            <strong className="text-foreground">{form.name}</strong> appears under Ready to review.
           </p>
           <CopyLink url={inviteUrl} />
           <div className="flex justify-end">
@@ -207,7 +234,7 @@ function CreateOrgModal({ onClose, onCreated }: { onClose: () => void; onCreated
           <div className="rounded-xl border border-border p-3">
             <p className="mb-2 text-sm font-medium text-foreground">First admin</p>
             <p className="mb-3 text-xs text-muted-foreground">
-              They get an invite link to set a password, then add the rest of their team themselves.
+              They get an invite link to set a password, then upload the organisation&apos;s documents.
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
@@ -239,11 +266,16 @@ function CreateOrgModal({ onClose, onCreated }: { onClose: () => void; onCreated
 
 /* ---------------------------------------------------------------- */
 
+type OrgAction = OrgTransition | "invite" | "request-changes";
+
+const CHANGES_REASONS: ReasonCode[] = ["documents_invalid", "identity_mismatch", "compliance_review", "org_request"];
+
 function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void }) {
   const fetchOrg = useCallback(() => api<AdminOrgDetailView>(`/admin/orgs/${orgId}`), [orgId]);
   const { data: org, error, loading, reload } = useApi(fetchOrg);
 
-  const [action, setAction] = useState<OrgTransition | "invite" | null>(null);
+  const [action, setAction] = useState<OrgAction | null>(null);
+  const [message, setMessage] = useState("");
   const [reason, setReason] = useState<ReasonValue>(EMPTY_REASON);
   const [invite, setInvite] = useState({ name: "", email: "" });
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
@@ -258,9 +290,13 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
     );
   }
 
-  const open = (a: OrgTransition | "invite") => {
+  const open = (a: OrgAction) => {
     setAction(a);
-    setReason(a === "invite" ? { reasonCode: "org_request", note: "" } : { reasonCode: TRANSITION_TEXT[a].reasons[0], note: "" });
+    setReason({
+      reasonCode: a === "invite" ? "org_request" : a === "request-changes" ? CHANGES_REASONS[0] : TRANSITION_TEXT[a].reasons[0],
+      note: "",
+    });
+    setMessage("");
     setInvite({ name: "", email: "" });
     setInviteUrl(null);
     setFormError("");
@@ -268,8 +304,12 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
 
   const submit = async () => {
     if (!action) return;
-    const rErr = reasonError(reason);
-    if (rErr) return setFormError(rErr);
+    if (action === "request-changes") {
+      if (message.trim().length < 10) return setFormError("Tell the organisation what to fix.");
+    } else {
+      const rErr = reasonError(reason);
+      if (rErr) return setFormError(rErr);
+    }
     if (action === "invite" && (invite.name.trim().length < 2 || !invite.email.trim())) {
       return setFormError("Add their name and email.");
     }
@@ -282,6 +322,12 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
           body: { name: invite.name.trim(), email: invite.email.trim(), ...reasonBody(reason) },
         });
         setInviteUrl(res.inviteUrl);
+      } else if (action === "request-changes") {
+        await api(`/admin/orgs/${org.id}/request-changes`, {
+          method: "POST",
+          body: { reasonCode: reason.reasonCode, message: message.trim() },
+        });
+        setAction(null);
       } else {
         await api(`/admin/orgs/${org.id}/${action}`, { method: "POST", body: reasonBody(reason) });
         setAction(null);
@@ -295,8 +341,11 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
     }
   };
 
-  const badge = STATUS_BADGE[org.status];
-  const t = action && action !== "invite" ? TRANSITION_TEXT[action] : null;
+  const badge = statusBadge(org);
+  const changing = action === "request-changes";
+  const t = action && action !== "invite" && action !== "request-changes" ? TRANSITION_TEXT[action] : null;
+  const actions = availableActions(org);
+  const canAskForChanges = org.status === "rejected" || (org.status === "pending" && !!org.submittedAt);
 
   return (
     <Card className="rounded-2xl">
@@ -325,6 +374,8 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
             </div>
           ))}
         </div>
+
+        <OrgDocuments org={org} />
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
@@ -371,7 +422,15 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
         </div>
 
         <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-          {TRANSITIONS[org.status].map((a) => (
+          {org.status === "pending" && !org.submittedAt && (
+            <p className="mr-auto self-center text-xs text-muted-foreground">You can approve it once it has sent its documents.</p>
+          )}
+          {canAskForChanges && (
+            <Button variant="outline" onClick={() => open("request-changes")}>
+              Ask for changes
+            </Button>
+          )}
+          {actions.map((a) => (
             <Button key={a} variant={TRANSITION_TEXT[a].destructive ? "destructive" : "default"} onClick={() => open(a)}>
               {TRANSITION_TEXT[a].label}
             </Button>
@@ -382,7 +441,15 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
       <Modal
         open={!!action}
         onClose={() => setAction(null)}
-        title={action === "invite" ? (inviteUrl ? "Invite created" : `Invite an admin to ${org.name}`) : `${t?.label} ${org.name}`}
+        title={
+          action === "invite"
+            ? inviteUrl
+              ? "Invite created"
+              : `Invite an admin to ${org.name}`
+            : changing
+              ? `Ask ${org.name} for changes`
+              : `${t?.label} ${org.name}`
+        }
       >
         {inviteUrl ? (
           <div className="space-y-4">
@@ -411,18 +478,53 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
                 </div>
               </div>
             )}
-            <ReasonFields
-              value={reason}
-              onChange={setReason}
-              options={action === "invite" ? ["org_request", "support_request"] : t?.reasons ?? []}
-            />
+            {changing ? (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  Its documents open again so it can fix them and send them back. {org.status === "rejected" && "It can sign in again too."}
+                </p>
+                <div className="space-y-1.5">
+                  <Label htmlFor="changes-reason">Reason (for our log)</Label>
+                  <select
+                    id="changes-reason"
+                    value={reason.reasonCode}
+                    onChange={(e) => setReason({ reasonCode: e.target.value as ReasonCode, note: "" })}
+                    className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm text-foreground"
+                  >
+                    {CHANGES_REASONS.map((c) => (
+                      <option key={c} value={c}>
+                        {REASON_LABEL[c]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="changes-message">Message to the organisation</Label>
+                  <Textarea
+                    id="changes-message"
+                    rows={4}
+                    maxLength={1000}
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="e.g. Your operating licence expired in March. Please upload the current one."
+                  />
+                  <p className="text-xs text-muted-foreground">Its admins see this on their dashboard and by email.</p>
+                </div>
+              </>
+            ) : (
+              <ReasonFields
+                value={reason}
+                onChange={setReason}
+                options={action === "invite" ? ["org_request", "support_request"] : t?.reasons ?? []}
+              />
+            )}
             {formError && <p className="text-xs text-destructive">{formError}</p>}
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="outline" onClick={() => setAction(null)}>
                 Cancel
               </Button>
               <Button variant={t?.destructive ? "destructive" : "default"} loading={saving} onClick={submit}>
-                {action === "invite" ? "Create invite" : t?.label}
+                {action === "invite" ? "Create invite" : changing ? "Send" : t?.label}
               </Button>
             </div>
           </div>
@@ -435,7 +537,7 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
 /* ---------------------------------------------------------------- */
 
 function OrgsDoctorsContent() {
-  const [filter, setFilter] = useState<OrgStatus | "all">("pending");
+  const [filter, setFilter] = useState<Filter>("review");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -447,7 +549,7 @@ function OrgsDoctorsContent() {
   const listQuery = useCallback(
     (cursor?: string) =>
       api<Page<AdminOrgView>>("/admin/orgs", {
-        query: { status: filter === "all" ? undefined : filter, q: search || undefined, limit: 25, cursor },
+        query: { ...FILTER_QUERY[filter], q: search || undefined, limit: 25, cursor },
       }),
     [filter, search],
   );
@@ -480,7 +582,7 @@ function OrgsDoctorsContent() {
         <div>
           <h1 className="text-xl font-semibold text-foreground">Orgs & Doctors</h1>
           <p className="text-sm text-muted-foreground">
-            Add organisations, review and approve them, and manage who can sign in for them.
+            Check the documents organisations send, approve them, and manage who can sign in for them.
           </p>
         </div>
         <Button onClick={() => setCreating(true)}>
@@ -533,11 +635,13 @@ function OrgsDoctorsContent() {
             ) : rows.length === 0 ? (
               <EmptyState
                 icon={<HugeiconsIcon icon={Building01Icon} size={20} />}
-                title={filter === "pending" ? "Queue is empty" : "No organisations"}
+                title={filter === "review" ? "Queue is empty" : "No organisations"}
                 message={
-                  filter === "pending"
-                    ? "Organisations waiting for approval appear here."
-                    : "Organisations with this status will appear here."
+                  filter === "review"
+                    ? "Organisations that have sent their documents appear here."
+                    : filter === "gathering"
+                      ? "Organisations that have signed up but not sent their documents appear here."
+                      : "Organisations with this status will appear here."
                 }
               />
             ) : (
@@ -557,7 +661,7 @@ function OrgsDoctorsContent() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="truncate font-medium text-foreground">{o.name}</p>
-                        <Badge label={STATUS_BADGE[o.status].label} variant={STATUS_BADGE[o.status].variant} />
+                        <Badge {...statusBadge(o)} />
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">
                         {KIND_LABEL[o.kind]} · {o.memberCount} staff · added {fmtDate(o.createdAt)}

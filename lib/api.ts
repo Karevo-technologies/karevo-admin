@@ -88,7 +88,7 @@ type Options = {
   noRetry?: boolean;
 };
 
-export async function api<T>(path: string, opts: Options = {}): Promise<T> {
+async function request(path: string, opts: Options): Promise<Response> {
   const qs = opts.query
     ? "?" +
       Object.entries(opts.query)
@@ -124,8 +124,18 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
   }
 
   if (!res.ok) throw await toApiError(res);
+  return res;
+}
+
+export async function api<T>(path: string, opts: Options = {}): Promise<T> {
+  const res = await request(path, opts);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+/** A file from the API, with the type the server detected. */
+export async function apiFile(path: string): Promise<Blob> {
+  return (await request(path, {})).blob();
 }
 
 /* ------------------------------------------------------------------ */
@@ -218,10 +228,23 @@ export interface AdminOrgView {
   phone: string | null;
   authorisedPerson: string | null;
   memberCount: number;
+  /** When its documents were sent for review; null while it is still gathering them */
+  submittedAt: string | null;
   createdAt: string;
 }
 
+export type OrgDocumentType = "registration" | "licence" | "representative_id";
+
+export interface OrgDocumentView {
+  type: OrgDocumentType;
+  required: boolean;
+  file: { name: string; mimeType: string; size: number; uploadedAt: string } | null;
+}
+
 export interface AdminOrgDetailView extends AdminOrgView {
+  documents: OrgDocumentView[];
+  /** What we last asked the organisation to fix */
+  reviewMessage: string | null;
   members: { id: string; name: string; email: string; role: string; status: string; activatedAt: string | null }[];
   stats: { pendingRequests: number; activeConsents: number; recordsIssued: number; recordAccesses30d: number };
 }
@@ -286,6 +309,8 @@ export interface AdminActionView {
 
 export interface OverviewView {
   orgs: Record<OrgStatus, number>;
+  /** Pending organisations that have sent their documents */
+  orgsToReview: number;
   activeOrgMembers: number;
   patients: { total: number; ninVerified: number; ninPending: number };
   records: number;
