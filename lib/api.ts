@@ -307,6 +307,35 @@ export interface AdminActionView {
   occurredAt: string;
 }
 
+/** One entry of the security log (karevo-be D-38). */
+export interface SecurityEventView {
+  id: string;
+  occurredAt: string;
+  realm: "patient" | "org" | "admin" | "system" | string;
+  event: string;
+  outcome: "success" | "failure" | "blocked" | string;
+  actor: { id: string; label: string; detail: string | null } | null;
+  emailHint: string | null;
+  ip: string | null;
+  forwardedFor: string | null;
+  device: string | null;
+  path: string | null;
+  reason: string | null;
+  sessionId: string | null;
+}
+
+export interface SecuritySummaryView {
+  since: string;
+  signIns: number;
+  failedSignIns: number;
+  rateLimited: number;
+  tokenReuse: number;
+  accessDenied: number;
+  passwordResets: number;
+  flaggedIps: { ip: string; failures: number }[];
+  flaggedAccounts: { emailHint: string; failures: number }[];
+}
+
 export interface OverviewView {
   orgs: Record<OrgStatus, number>;
   /** Pending organisations that have sent their documents */
