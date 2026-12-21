@@ -355,6 +355,7 @@ export const CATEGORY_LABEL: Record<string, string> = {
   vaccines: "Vaccines",
   scripts: "Prescriptions",
   certificates: "Certificates",
+  clinical: "Clinical notes & forms",
   full: "Full record",
 };
 
