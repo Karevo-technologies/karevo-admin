@@ -23,6 +23,7 @@ const ACTION_LABEL: Record<string, string> = {
   "admin.mfa_reset": "Admin authenticator reset",
   "admin.role_change": "Admin role changed",
   "admin.password_change": "Admin changed password",
+  "audit.security_search": "Security log searched",
 };
 
 export function actionLabel(action: string): string {
@@ -32,7 +33,7 @@ export function actionLabel(action: string): string {
 export function actionStatus(action: string): ActivityStatus {
   if (/approve|reinstate|create|invite|enable/.test(action)) return "approved";
   if (/reject|suspend|failed|disable/.test(action)) return "declined";
-  if (/view|list/.test(action)) return "viewed";
+  if (/view|list|search/.test(action)) return "viewed";
   return "pending";
 }
 

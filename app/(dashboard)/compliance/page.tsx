@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { Button } from "@/components/common/Button";
 import { Badge } from "@/components/common/Badge";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
+import { SecurityLog } from "@/components/dashboards/compliance/SecurityLog";
 import { ProtectedRoute } from "@/components/dashboards/shared/ProtectedRoute";
 import { Card, CardContent } from "@/components/ui/card";
 import { api, fmtDate, type AdminActionView, type Page } from "@/lib/api";
@@ -25,7 +26,7 @@ const FILTERS: { value: string; label: string }[] = [
   { value: "admin.sign_in_failed", label: "Failed sign-ins" },
 ];
 
-function ComplianceContent() {
+function AdminActions() {
   const [action, setAction] = useState("");
   const [extra, setExtra] = useState<{ key: string; rows: AdminActionView[]; cursor: string | null } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -54,14 +55,10 @@ function ComplianceContent() {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold text-foreground">Compliance & Security</h1>
-        <p className="text-sm text-muted-foreground">
-          The admin audit log: every action Karevo staff take, who took it, and the reason they gave. It can&apos;t be
-          edited or deleted.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <p className="text-sm text-muted-foreground">
+        Every action Karevo staff take, who took it, and the reason they gave.
+      </p>
 
       <div className="flex flex-wrap gap-2">
         {FILTERS.map((f) => (
@@ -135,6 +132,45 @@ function ComplianceContent() {
           Load more
         </Button>
       )}
+    </div>
+  );
+}
+
+const SECTIONS = [
+  { value: "security", label: "Security log" },
+  { value: "admin", label: "Admin actions" },
+] as const;
+
+function ComplianceContent() {
+  const [section, setSection] = useState<(typeof SECTIONS)[number]["value"]>("security");
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold text-foreground">Compliance & Security</h1>
+        <p className="text-sm text-muted-foreground">
+          {section === "security"
+            ? "Every sign-in, sign-out, failed attempt and blocked request, for patients, organisations and admins."
+            : "The admin audit log."}{" "}
+          Neither log can be edited or deleted.
+        </p>
+      </div>
+      <div role="tablist" aria-label="Log" className="inline-flex rounded-full bg-muted p-1">
+        {SECTIONS.map((s) => (
+          <button
+            key={s.value}
+            role="tab"
+            aria-selected={section === s.value}
+            onClick={() => setSection(s.value)}
+            className={cn(
+              "rounded-full px-4 py-1.5 text-sm font-medium transition-colors",
+              section === s.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+      {section === "security" ? <SecurityLog /> : <AdminActions />}
     </div>
   );
 }
