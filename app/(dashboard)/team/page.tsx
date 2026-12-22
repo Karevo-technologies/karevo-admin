@@ -7,14 +7,13 @@ import { Button } from "@/components/common/Button";
 import { Badge, type BadgeVariant } from "@/components/common/Badge";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { Modal } from "@/components/common/Modal";
-import { CopyLink } from "@/components/dashboards/shared/CopyLink";
+import { InviteSent } from "@/components/dashboards/shared/InviteSent";
 import { ProtectedRoute } from "@/components/dashboards/shared/ProtectedRoute";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/context/AuthContext";
 import {
-  adminInviteUrl,
   api,
   errorText,
   fmtDate,
@@ -50,7 +49,7 @@ function InviteAdminModal({ onClose, onDone }: { onClose: () => void; onDone: ()
   const [form, setForm] = useState({ name: "", email: "", role: "ops_support" as AdminRole });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [link, setLink] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ name: string; email: string; expiresAt: string } | null>(null);
 
   const submit = async () => {
     if (form.name.trim().length < 2) return setError("Enter their full name.");
@@ -58,11 +57,11 @@ function InviteAdminModal({ onClose, onDone }: { onClose: () => void; onDone: ()
     setError("");
     setSaving(true);
     try {
-      const res = await api<{ admin: AdminTeamMemberView; inviteToken: string }>("/admin/admins", {
+      const res = await api<{ admin: AdminTeamMemberView; inviteExpiresAt: string }>("/admin/admins", {
         method: "POST",
         body: { name: form.name.trim(), email: form.email.trim(), role: form.role },
       });
-      setLink(adminInviteUrl(res.inviteToken));
+      setSent({ name: res.admin.name, email: res.admin.email, expiresAt: res.inviteExpiresAt });
       onDone();
     } catch (e) {
       setError(errorText(e));
@@ -72,14 +71,14 @@ function InviteAdminModal({ onClose, onDone }: { onClose: () => void; onDone: ()
   };
 
   return (
-    <Modal open onClose={onClose} title={link ? "Invite created" : "Add an admin"}>
-      {link ? (
+    <Modal open onClose={onClose} title={sent ? "Invite sent" : "Add an admin"}>
+      {sent ? (
         <div className="space-y-4">
+          <InviteSent {...sent} />
           <p className="text-sm text-muted-foreground">
-            Send {form.name.trim()} this link. They choose their own password, then set up an authenticator app the
-            first time they sign in. The link works for 7 days.
+            The link in the email lets them choose their own password. They set up an authenticator app the first time
+            they sign in.
           </p>
-          <CopyLink url={link} />
           <div className="flex justify-end">
             <Button onClick={onClose}>Done</Button>
           </div>
@@ -121,7 +120,7 @@ function InviteAdminModal({ onClose, onDone }: { onClose: () => void; onDone: ()
               Cancel
             </Button>
             <Button onClick={submit} loading={saving}>
-              Create invite
+              Send invite
             </Button>
           </div>
         </div>
@@ -141,7 +140,7 @@ const ACTION_TEXT: Record<Exclude<Action, "invite_link" | "role">, { title: stri
   },
   enable: {
     title: "Re-enable",
-    body: "They can sign in again. If they never finished setting up, send them a new invite link afterwards.",
+    body: "They can sign in again. If they never finished setting up, send them a new invite afterwards.",
     button: "Re-enable",
   },
   reset_mfa: {
@@ -166,15 +165,15 @@ function MemberActionModal({
   const [role, setRole] = useState<AdminRole>(member.role);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [link, setLink] = useState<string | null>(null);
+  const [expiresAt, setExpiresAt] = useState<string | null>(null);
 
   const run = async () => {
     setError("");
     setSaving(true);
     try {
       if (action === "invite_link") {
-        const res = await api<{ inviteToken: string }>(`/admin/admins/${member.id}/invite`, { method: "POST" });
-        setLink(adminInviteUrl(res.inviteToken));
+        const res = await api<{ inviteExpiresAt: string }>(`/admin/admins/${member.id}/invite`, { method: "POST" });
+        setExpiresAt(res.inviteExpiresAt);
         onDone();
         return;
       }
@@ -195,11 +194,11 @@ function MemberActionModal({
 
   if (action === "invite_link") {
     return (
-      <Modal open onClose={onClose} title={`New invite link for ${member.name}`}>
+      <Modal open onClose={onClose} title={expiresAt ? "Invite sent" : `Send a new invite to ${member.name}`}>
         <div className="space-y-4">
-          {link ? (
+          {expiresAt ? (
             <>
-              <CopyLink url={link} />
+              <InviteSent name={member.name} email={member.email} expiresAt={expiresAt} />
               <div className="flex justify-end">
                 <Button onClick={onClose}>Done</Button>
               </div>
@@ -207,7 +206,8 @@ function MemberActionModal({
           ) : (
             <>
               <p className="text-sm text-muted-foreground">
-                This makes a fresh link that works for 7 days. Any earlier link for {member.name} stops working.
+                We&apos;ll email {member.email} a fresh link that works for 7 days. Any earlier link for {member.name}{" "}
+                stops working.
               </p>
               {error && <p className="text-xs text-destructive">{error}</p>}
               <div className="flex justify-end gap-2">
@@ -215,7 +215,7 @@ function MemberActionModal({
                   Cancel
                 </Button>
                 <Button onClick={run} loading={saving}>
-                  Create link
+                  Send invite
                 </Button>
               </div>
             </>
@@ -286,7 +286,7 @@ function TeamContent() {
     if (m.id === user?.id) return [];
     if (m.status === "disabled") return [{ action: "enable", label: "Re-enable" }];
     const list: { action: Action; label: string }[] = [];
-    if (m.status === "invited") list.push({ action: "invite_link", label: "New invite link" });
+    if (m.status === "invited") list.push({ action: "invite_link", label: "Send new invite" });
     list.push({ action: "role", label: "Change role" });
     if (m.status === "active" && m.mfaEnabled) list.push({ action: "reset_mfa", label: "Reset authenticator" });
     list.push({ action: "disable", label: "Disable" });

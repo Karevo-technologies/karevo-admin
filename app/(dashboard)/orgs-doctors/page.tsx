@@ -14,6 +14,7 @@ import { Badge, type BadgeVariant } from "@/components/common/Badge";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { Modal } from "@/components/common/Modal";
 import { OrgDocuments } from "@/components/dashboards/orgs/OrgDocuments";
+import { InviteSent } from "@/components/dashboards/shared/InviteSent";
 import { ProtectedRoute } from "@/components/dashboards/shared/ProtectedRoute";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -44,7 +45,6 @@ import {
 } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { cn } from "@/lib/utils";
-import { formatDateOnly } from "@/utils/formatDate";
 
 const STATUS_BADGE: Record<OrgStatus, { label: string; variant: BadgeVariant }> = {
   pending: { label: "Pending review", variant: "pending" },
@@ -55,20 +55,6 @@ const STATUS_BADGE: Record<OrgStatus, { label: string; variant: BadgeVariant }> 
 
 /** A pending organisation is still gathering documents until it sends them for review. */
 /** The invite went to their inbox. The link is never shown here, so only they can use it (D-26). */
-function InviteSent({ name, email, expiresAt }: { name: string; email: string; expiresAt: string }) {
-  return (
-    <div className="space-y-1 rounded-2xl bg-muted p-4 text-sm">
-      <p className="text-foreground">
-        We&apos;ve emailed {name} an invite at <span className="font-semibold break-all">{email}</span>.
-      </p>
-      <p className="text-muted-foreground">
-        It works until {formatDateOnly(expiresAt)}. If it doesn&apos;t arrive, ask them to check their spam folder, or send
-        a new invite.
-      </p>
-    </div>
-  );
-}
-
 function statusBadge(org: AdminOrgView): { label: string; variant: BadgeVariant } {
   if (org.status === "pending" && !org.submittedAt) return { label: "Waiting for documents", variant: "neutral" };
   return STATUS_BADGE[org.status];
