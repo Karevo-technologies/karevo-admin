@@ -16,6 +16,7 @@ import { Modal } from "@/components/common/Modal";
 import { OrgDocuments } from "@/components/dashboards/orgs/OrgDocuments";
 import { CopyLink } from "@/components/dashboards/shared/CopyLink";
 import { ProtectedRoute } from "@/components/dashboards/shared/ProtectedRoute";
+import { useAuth } from "@/context/AuthContext";
 import {
   EMPTY_REASON,
   ReasonFields,
@@ -34,6 +35,7 @@ import {
   ORG_KINDS,
   REASON_LABEL,
   type AdminOrgDetailView,
+  type AdminOrgMemberView,
   type AdminOrgView,
   type OrgKind,
   type OrgStatus,
@@ -270,7 +272,17 @@ type OrgAction = OrgTransition | "invite" | "request-changes";
 
 const CHANGES_REASONS: ReasonCode[] = ["documents_invalid", "identity_mismatch", "compliance_review", "org_request"];
 
+/** Reasons that fit resetting someone's two-factor after a lost phone. */
+const RESET_2FA_REASONS: ReasonCode[] = ["identity_confirmed", "support_request", "org_request"];
+
 function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void }) {
+  const { user } = useAuth();
+  const canReset2fa = user?.role === "super_admin";
+  const [resetting, setResetting] = useState<AdminOrgMemberView | null>(null);
+  const [resetReason, setResetReason] = useState<ReasonValue>(EMPTY_REASON);
+  const [resetError, setResetError] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [notice, setNotice] = useState("");
   const fetchOrg = useCallback(() => api<AdminOrgDetailView>(`/admin/orgs/${orgId}`), [orgId]);
   const { data: org, error, loading, reload } = useApi(fetchOrg);
 
@@ -341,6 +353,31 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
     }
   };
 
+  const openReset = (m: AdminOrgMemberView) => {
+    setResetting(m);
+    setResetReason({ reasonCode: RESET_2FA_REASONS[0], note: "" });
+    setResetError("");
+    setNotice("");
+  };
+
+  const reset2fa = async () => {
+    if (!resetting) return;
+    const rErr = reasonError(resetReason);
+    if (rErr) return setResetError(rErr);
+    setResetBusy(true);
+    setResetError("");
+    try {
+      await api(`/admin/orgs/${org.id}/members/${resetting.id}/reset-mfa`, { method: "POST", body: reasonBody(resetReason) });
+      setNotice(`Two-factor was reset for ${resetting.name}. They've been signed out and will set it up again after their password.`);
+      setResetting(null);
+      reload();
+    } catch (e) {
+      setResetError(errorText(e));
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
   const badge = statusBadge(org);
   const changing = action === "request-changes";
   const t = action && action !== "invite" && action !== "request-changes" ? TRANSITION_TEXT[action] : null;
@@ -400,6 +437,7 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
               Invite an admin
             </Button>
           </div>
+          {notice && <p className="rounded-lg bg-muted px-3 py-2 text-sm text-foreground">{notice}</p>}
           {org.members.length === 0 ? (
             <p className="text-sm text-muted-foreground">No staff yet.</p>
           ) : (
@@ -409,12 +447,20 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
                   <p className="truncate font-medium text-foreground">{m.name}</p>
                   <p className="truncate text-xs text-muted-foreground">{m.email}</p>
                 </div>
-                <div className="flex shrink-0 gap-1.5">
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                   <Badge label={m.role === "admin" ? "Admin" : "Member"} variant="neutral" />
+                  {m.status === "active" && (
+                    <Badge label={m.twoFactorEnabled ? "2FA on" : "2FA not set up"} variant={m.twoFactorEnabled ? "approved" : "pending"} />
+                  )}
                   <Badge
                     label={m.status === "active" ? "Active" : m.status === "invited" ? "Invited" : "Removed"}
                     variant={m.status === "active" ? "approved" : m.status === "invited" ? "pending" : "declined"}
                   />
+                  {canReset2fa && m.twoFactorEnabled && (
+                    <Button size="sm" variant="outline" onClick={() => openReset(m)}>
+                      Reset 2FA
+                    </Button>
+                  )}
                 </div>
               </div>
             ))
@@ -529,6 +575,28 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
             </div>
           </div>
         )}
+      </Modal>
+
+      <Modal open={!!resetting} onClose={() => setResetting(null)} title={`Reset two-factor for ${resetting?.name ?? ""}?`}>
+        <div className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Only for someone who lost their phone and has no admin at their organisation to reset it, usually because they&apos;re the only admin.
+            Before you do this, confirm it&apos;s really them: call or email them on a number or address we already hold, not one they give you now.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            They&apos;ll be signed out everywhere and set up two-factor again after their password. Their organisation sees this in its activity log.
+          </p>
+          <ReasonFields value={resetReason} onChange={setResetReason} options={RESET_2FA_REASONS} />
+          {resetError && <p className="text-xs text-destructive">{resetError}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setResetting(null)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" loading={resetBusy} onClick={reset2fa}>
+              Reset 2FA
+            </Button>
+          </div>
+        </div>
       </Modal>
     </Card>
   );
