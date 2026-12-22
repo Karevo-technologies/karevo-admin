@@ -241,11 +241,21 @@ export interface OrgDocumentView {
   file: { name: string; mimeType: string; size: number; uploadedAt: string } | null;
 }
 
+export interface AdminOrgMemberView {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  status: string;
+  activatedAt: string | null;
+  twoFactorEnabled: boolean;
+}
+
 export interface AdminOrgDetailView extends AdminOrgView {
   documents: OrgDocumentView[];
   /** What we last asked the organisation to fix */
   reviewMessage: string | null;
-  members: { id: string; name: string; email: string; role: string; status: string; activatedAt: string | null }[];
+  members: AdminOrgMemberView[];
   stats: { pendingRequests: number; activeConsents: number; recordsIssued: number; recordAccesses30d: number };
 }
 
