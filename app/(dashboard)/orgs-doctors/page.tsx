@@ -14,7 +14,6 @@ import { Badge, type BadgeVariant } from "@/components/common/Badge";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { Modal } from "@/components/common/Modal";
 import { OrgDocuments } from "@/components/dashboards/orgs/OrgDocuments";
-import { CopyLink } from "@/components/dashboards/shared/CopyLink";
 import { ProtectedRoute } from "@/components/dashboards/shared/ProtectedRoute";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -45,6 +44,7 @@ import {
 } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { cn } from "@/lib/utils";
+import { formatDateOnly } from "@/utils/formatDate";
 
 const STATUS_BADGE: Record<OrgStatus, { label: string; variant: BadgeVariant }> = {
   pending: { label: "Pending review", variant: "pending" },
@@ -54,6 +54,21 @@ const STATUS_BADGE: Record<OrgStatus, { label: string; variant: BadgeVariant }> 
 };
 
 /** A pending organisation is still gathering documents until it sends them for review. */
+/** The invite went to their inbox. The link is never shown here, so only they can use it (D-26). */
+function InviteSent({ name, email, expiresAt }: { name: string; email: string; expiresAt: string }) {
+  return (
+    <div className="space-y-1 rounded-2xl bg-muted p-4 text-sm">
+      <p className="text-foreground">
+        We&apos;ve emailed {name} an invite at <span className="font-semibold break-all">{email}</span>.
+      </p>
+      <p className="text-muted-foreground">
+        It works until {formatDateOnly(expiresAt)}. If it doesn&apos;t arrive, ask them to check their spam folder, or send
+        a new invite.
+      </p>
+    </div>
+  );
+}
+
 function statusBadge(org: AdminOrgView): { label: string; variant: BadgeVariant } {
   if (org.status === "pending" && !org.submittedAt) return { label: "Waiting for documents", variant: "neutral" };
   return STATUS_BADGE[org.status];
@@ -144,7 +159,7 @@ function CreateOrgModal({ onClose, onCreated }: { onClose: () => void; onCreated
   const [reason, setReason] = useState<ReasonValue>({ reasonCode: "org_request", note: "" });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ email: string; expiresAt: string } | null>(null);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -158,7 +173,7 @@ function CreateOrgModal({ onClose, onCreated }: { onClose: () => void; onCreated
     setSaving(true);
     const opt = (v: string) => (v.trim() ? v.trim() : undefined);
     try {
-      const res = await api<{ org: AdminOrgView; inviteUrl: string }>("/admin/orgs", {
+      const res = await api<{ org: AdminOrgView; inviteExpiresAt: string }>("/admin/orgs", {
         method: "POST",
         body: {
           name: form.name.trim(),
@@ -171,7 +186,7 @@ function CreateOrgModal({ onClose, onCreated }: { onClose: () => void; onCreated
           ...reasonBody(reason),
         },
       });
-      setInviteUrl(res.inviteUrl);
+      setSent({ email: form.adminEmail.trim(), expiresAt: res.inviteExpiresAt });
       onCreated();
     } catch (e) {
       setError(errorText(e));
@@ -181,14 +196,14 @@ function CreateOrgModal({ onClose, onCreated }: { onClose: () => void; onCreated
   };
 
   return (
-    <Modal open onClose={onClose} title={inviteUrl ? "Organisation added" : "Add an organisation"}>
-      {inviteUrl ? (
+    <Modal open onClose={onClose} title={sent ? "Organisation added" : "Add an organisation"}>
+      {sent ? (
         <div className="space-y-4">
+          <InviteSent name={form.adminName.trim()} email={sent.email} expiresAt={sent.expiresAt} />
           <p className="text-sm text-muted-foreground">
-            Send {form.adminName} this invite link. Once they&apos;ve uploaded their documents,{" "}
-            <strong className="text-foreground">{form.name}</strong> appears under Ready to review.
+            Once they&apos;ve uploaded their documents, <strong className="text-foreground">{form.name}</strong> appears under
+            Ready to review.
           </p>
-          <CopyLink url={inviteUrl} />
           <div className="flex justify-end">
             <Button onClick={onClose}>Done</Button>
           </div>
@@ -290,7 +305,7 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
   const [message, setMessage] = useState("");
   const [reason, setReason] = useState<ReasonValue>(EMPTY_REASON);
   const [invite, setInvite] = useState({ name: "", email: "" });
-  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ email: string; expiresAt: string } | null>(null);
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -310,7 +325,7 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
     });
     setMessage("");
     setInvite({ name: "", email: "" });
-    setInviteUrl(null);
+    setSent(null);
     setFormError("");
   };
 
@@ -329,11 +344,11 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
     setFormError("");
     try {
       if (action === "invite") {
-        const res = await api<{ inviteUrl: string }>(`/admin/orgs/${org.id}/admins`, {
+        const res = await api<{ inviteExpiresAt: string }>(`/admin/orgs/${org.id}/admins`, {
           method: "POST",
           body: { name: invite.name.trim(), email: invite.email.trim(), ...reasonBody(reason) },
         });
-        setInviteUrl(res.inviteUrl);
+        setSent({ email: invite.email.trim(), expiresAt: res.inviteExpiresAt });
       } else if (action === "request-changes") {
         await api(`/admin/orgs/${org.id}/request-changes`, {
           method: "POST",
@@ -489,17 +504,17 @@ function OrgDetail({ orgId, onChanged }: { orgId: string; onChanged: () => void 
         onClose={() => setAction(null)}
         title={
           action === "invite"
-            ? inviteUrl
-              ? "Invite created"
+            ? sent
+              ? "Invite sent"
               : `Invite an admin to ${org.name}`
             : changing
               ? `Ask ${org.name} for changes`
               : `${t?.label} ${org.name}`
         }
       >
-        {inviteUrl ? (
+        {sent ? (
           <div className="space-y-4">
-            <CopyLink url={inviteUrl} />
+            <InviteSent name={invite.name.trim()} email={sent.email} expiresAt={sent.expiresAt} />
             <div className="flex justify-end">
               <Button onClick={() => setAction(null)}>Done</Button>
             </div>
