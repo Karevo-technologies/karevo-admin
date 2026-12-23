@@ -371,3 +371,85 @@ export function fmtDate(iso: string | null | undefined, withTime = false): strin
     ? d.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
     : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
+
+// ---------- Support page (support requests, announcements, terms, switches) ----------
+
+export type TicketStatus = "open" | "waiting" | "resolved" | "closed";
+
+export interface AdminTicketSummary {
+  id: string;
+  ref: number;
+  subject: string;
+  status: TicketStatus;
+  lastMessageAt: string;
+  createdAt: string;
+  requester: {
+    kind: "patient" | "org";
+    name: string;
+    /** Masked for patients */
+    email: string;
+    karevoId: string | null;
+    orgName: string | null;
+    orgStatus: string | null;
+    orgRole: string | null;
+  };
+}
+
+export interface AdminTicket extends AdminTicketSummary {
+  note: string | null;
+  messages: { id: string; from: "requester" | "staff"; staffName: string | null; body: string; createdAt: string }[];
+}
+
+export type BroadcastAudience = "patients" | "orgs" | "everyone";
+
+export interface AdminBroadcast {
+  id: string;
+  title: string;
+  body: string;
+  audience: BroadcastAudience;
+  createdAt: string;
+  expiresAt: string;
+  endedAt: string | null;
+  createdByName: string;
+  active: boolean;
+}
+
+export type LegalDocument = "terms" | "privacy";
+export type LegalAudience = "patients" | "orgs";
+
+export interface AdminLegalVersion {
+  id: string;
+  document: LegalDocument;
+  audience: LegalAudience;
+  version: string;
+  summary: string;
+  body: string;
+  publishedAt: string;
+  publishedByName: string;
+  current: boolean;
+  acceptedCount: number;
+}
+
+export interface AdminLegalOverview {
+  versions: AdminLegalVersion[];
+  totals: { patients: number; orgs: number };
+}
+
+export interface AdminAcceptance {
+  id: string;
+  document: LegalDocument;
+  audience: LegalAudience;
+  version: string;
+  accountName: string;
+  orgName: string | null;
+  acceptedAt: string;
+}
+
+export interface AdminFeatureFlag {
+  key: string;
+  label: string;
+  description: string;
+  enabled: boolean;
+  updatedAt: string | null;
+  updatedByName: string | null;
+}

@@ -6,6 +6,7 @@ import {
   ShieldCheckIcon,
   UserGroupIcon,
   UserAccountIcon,
+  CustomerSupportIcon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
 import type { AdminModule } from "@/lib/rbac";
@@ -31,7 +32,7 @@ export const NAV_ENTRIES: NavEntry[] = [
     label: "Compliance & Security",
     icon: ShieldCheckIcon,
   },
+  { module: "support_config", href: "/support", label: "Support", icon: CustomerSupportIcon },
   { module: "team", href: "/team", label: "Team", icon: UserGroupIcon },
   { module: "account", href: "/account", label: "My account", icon: UserAccountIcon },
-  // Support & Config is hidden until it has a backend (its page still uses mock data).
 ];
