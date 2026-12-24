@@ -445,6 +445,18 @@ export interface AdminAcceptance {
   acceptedAt: string;
 }
 
+/** A Karevo post in the patient app's Feed. publishedAt is null while it's a draft. */
+export interface AdminFeedPost {
+  id: string;
+  title: string;
+  body: string;
+  linkUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt: string | null;
+  createdByName: string;
+}
+
 export interface AdminFeatureFlag {
   key: string;
   label: string;

@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { Search01Icon, File01Icon, Megaphone01Icon, Add01Icon } from "@hugeicons/core-free-icons";
+import { Search01Icon, File01Icon, Megaphone01Icon, Add01Icon, News01Icon } from "@hugeicons/core-free-icons";
 import { ProtectedRoute } from "@/components/dashboards/shared/ProtectedRoute";
 import { Badge, type BadgeVariant } from "@/components/common/Badge";
 import { EmptyState } from "@/components/common/EmptyState";
@@ -22,6 +22,7 @@ import {
   type AdminAcceptance,
   type AdminBroadcast,
   type AdminFeatureFlag,
+  type AdminFeedPost,
   type AdminLegalOverview,
   type AdminLegalVersion,
   type AdminTicket,
@@ -541,6 +542,248 @@ function BroadcastsTab({ canEdit }: { canEdit: boolean }) {
   );
 }
 
+/* ---------------------------------------------------------------- feed */
+
+function FeedPostModal({
+  post,
+  onClose,
+  onDone,
+}: {
+  /** Null writes a new post. */
+  post: AdminFeedPost | null;
+  onClose: () => void;
+  onDone: (list: AdminFeedPost[]) => void;
+}) {
+  const [form, setForm] = useState({ title: post?.title ?? "", body: post?.body ?? "", linkUrl: post?.linkUrl ?? "" });
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState<"draft" | "publish" | "save" | null>(null);
+  const link = form.linkUrl.trim();
+  const linkOk = link === "" || /^https:\/\/\S+$/i.test(link);
+  const ready = form.title.trim().length >= 3 && form.body.trim().length >= 3 && linkOk && saving === null;
+
+  const submit = async (mode: "draft" | "publish" | "save") => {
+    setError("");
+    setSaving(mode);
+    const fields = { title: form.title.trim(), body: form.body.trim(), linkUrl: link || null };
+    try {
+      onDone(
+        post
+          ? await api<AdminFeedPost[]>(`/admin/feed-posts/${post.id}`, { method: "PUT", body: fields })
+          : await api<AdminFeedPost[]>("/admin/feed-posts", { method: "POST", body: { ...fields, publish: mode === "publish" } }),
+      );
+      onClose();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  return (
+    <Modal open onClose={onClose} title={post ? "Edit post" : "New Feed post"}>
+      <div className="space-y-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="fp-title">Title</Label>
+          <Input id="fp-title" maxLength={120} value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="fp-body">Post</Label>
+          <Textarea
+            id="fp-body"
+            rows={7}
+            maxLength={3000}
+            value={form.body}
+            onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
+          />
+          <p className="text-xs text-muted-foreground">
+            Plain text, up to 3,000 characters. Line breaks are kept. Don&apos;t include anyone&apos;s health details.
+          </p>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="fp-link">Link (optional)</Label>
+          <Input
+            id="fp-link"
+            type="url"
+            inputMode="url"
+            maxLength={500}
+            aria-invalid={!linkOk}
+            value={form.linkUrl}
+            onChange={(e) => setForm((f) => ({ ...f, linkUrl: e.target.value }))}
+          />
+          <p className={cn("text-xs", linkOk ? "text-muted-foreground" : "text-destructive")}>
+            {linkOk
+              ? "Shown under the post as “Learn more”. Use a full address starting with https://."
+              : "Use a full address starting with https://."}
+          </p>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {post?.publishedAt
+            ? "This post is published: your changes show in the app straight away."
+            : post
+              ? "This is a draft: it only shows here until you publish it."
+              : "Publish shows it in every patient's Feed straight away. A draft only shows here until you publish it."}
+        </p>
+        {error && <p className="text-xs text-destructive">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          {post ? (
+            <Button onClick={() => submit("save")} loading={saving === "save"} disabled={!ready}>
+              Save changes
+            </Button>
+          ) : (
+            <>
+              <Button variant="secondary" onClick={() => submit("draft")} loading={saving === "draft"} disabled={!ready}>
+                Save draft
+              </Button>
+              <Button onClick={() => submit("publish")} loading={saving === "publish"} disabled={!ready}>
+                Publish
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function FeedTab({ canEdit }: { canEdit: boolean }) {
+  const fetchList = useCallback(() => api<AdminFeedPost[]>("/admin/feed-posts"), []);
+  const list = useApi(fetchList);
+  const [shown, setShown] = useState<AdminFeedPost[] | null>(null);
+  const [editing, setEditing] = useState<AdminFeedPost | "new" | null>(null);
+  const [deleting, setDeleting] = useState<AdminFeedPost | null>(null);
+  /** "<post id>:<action>" while a request runs. */
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const items = shown ?? list.data ?? [];
+
+  const act = async (post: AdminFeedPost, action: "publish" | "unpublish" | "delete") => {
+    setBusy(`${post.id}:${action}`);
+    setError("");
+    try {
+      setShown(
+        await api<AdminFeedPost[]>(action === "delete" ? `/admin/feed-posts/${post.id}` : `/admin/feed-posts/${post.id}/${action}`, {
+          method: action === "delete" ? "DELETE" : "POST",
+        }),
+      );
+      if (action === "delete") setDeleting(null);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-xl text-sm text-muted-foreground">
+          Posts from the Karevo team in the patient app&apos;s Feed, shown with the health news. Health news itself is turned on or off
+          under Feature switches.
+        </p>
+        {canEdit && (
+          <Button onClick={() => setEditing("new")}>
+            <HugeiconsIcon icon={News01Icon} size={15} />
+            New post
+          </Button>
+        )}
+      </div>
+      {error && !deleting && <p className="text-sm text-destructive">{error}</p>}
+      <Card className="rounded-2xl">
+        <CardContent className="divide-y divide-border">
+          {list.error ? (
+            <p className="text-sm text-destructive">{list.error.display}</p>
+          ) : list.loading && !list.data ? (
+            <LoadingSpinner />
+          ) : items.length === 0 ? (
+            <EmptyState
+              icon={<HugeiconsIcon icon={News01Icon} size={20} />}
+              title="No posts yet"
+              message={canEdit ? "Posts you write appear here. Publish one to show it in the patient app." : "Posts the team writes appear here."}
+            />
+          ) : (
+            items.map((p) => (
+              <div key={p.id} className="flex flex-col gap-1.5 py-3.5 first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <p className="text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{p.title}</p>
+                    {p.publishedAt ? <Badge label="Published" variant="approved" /> : <Badge label="Draft" variant="pending" />}
+                  </div>
+                  {canEdit && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => setEditing(p)}>
+                        Edit
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy !== null}
+                        loading={busy === `${p.id}:publish` || busy === `${p.id}:unpublish`}
+                        onClick={() => act(p, p.publishedAt ? "unpublish" : "publish")}
+                      >
+                        {p.publishedAt ? "Unpublish" : "Publish"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={busy !== null}
+                        onClick={() => {
+                          setError("");
+                          setDeleting(p);
+                        }}
+                      >
+                        Delete
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                <p className="line-clamp-4 whitespace-pre-wrap text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{p.body}</p>
+                {p.linkUrl && (
+                  <a
+                    href={p.linkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block w-fit max-w-full truncate text-xs font-medium text-primary hover:underline"
+                  >
+                    {p.linkUrl}
+                  </a>
+                )}
+                <p className="text-xs text-muted-foreground/70">
+                  {p.publishedAt ? `Published ${fmtDate(p.publishedAt, true)}` : `Draft saved ${fmtDate(p.updatedAt, true)}`} · written by{" "}
+                  {p.createdByName}
+                </p>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+
+      {editing && <FeedPostModal post={editing === "new" ? null : editing} onClose={() => setEditing(null)} onDone={setShown} />}
+      {deleting && (
+        <Modal open onClose={() => setDeleting(null)} title="Delete this post?">
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              &ldquo;{deleting.title}&rdquo; is deleted for good{deleting.publishedAt ? " and leaves the patient app straight away" : ""}.
+              To hide it for a while instead, unpublish it.
+            </p>
+            {error && <p className="text-xs text-destructive">{error}</p>}
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setDeleting(null)}>
+                Cancel
+              </Button>
+              <Button variant="destructive" onClick={() => act(deleting, "delete")} loading={busy === `${deleting.id}:delete`}>
+                Delete post
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
 /* ---------------------------------------------------------------- terms */
 
 function PublishLegalModal({ onClose, onDone }: { onClose: () => void; onDone: (o: AdminLegalOverview) => void }) {
@@ -885,7 +1128,7 @@ function SupportContent() {
       <div>
         <h1 className="text-xl font-semibold text-foreground">Support</h1>
         <p className="text-sm text-muted-foreground">
-          Requests from patients and organisations, announcements, terms versions and feature switches.
+          Requests from patients and organisations, announcements, Feed posts, terms versions and feature switches.
         </p>
       </div>
 
@@ -893,6 +1136,7 @@ function SupportContent() {
         <TabsList className="flex-wrap">
           <TabsTrigger value="requests">Requests</TabsTrigger>
           <TabsTrigger value="announcements">Announcements</TabsTrigger>
+          <TabsTrigger value="feed">Feed</TabsTrigger>
           <TabsTrigger value="terms">Terms &amp; Privacy</TabsTrigger>
           <TabsTrigger value="switches">Feature switches</TabsTrigger>
         </TabsList>
@@ -901,6 +1145,9 @@ function SupportContent() {
         </TabsContent>
         <TabsContent value="announcements" className="mt-4">
           <BroadcastsTab canEdit={isSuper} />
+        </TabsContent>
+        <TabsContent value="feed" className="mt-4">
+          <FeedTab canEdit={isSuper} />
         </TabsContent>
         <TabsContent value="terms" className="mt-4">
           <LegalTab canEdit={isSuper} />
